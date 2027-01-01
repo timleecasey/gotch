@@ -9,7 +9,12 @@
 #include <torch/script.h>
 #include <torch/torch.h>
 #include <ATen/mps/MPSAllocatorInterface.h>
+#include <c10/core/AutogradState.h>
 #include <vector>
+
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#endif
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -813,6 +818,49 @@ void atc_mps_synchronize() {
     guard.synchronizeDevice(0);
   )
 }
+
+#ifdef __APPLE__
+extern "C" void *objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void *pool);
+
+namespace {
+struct StepPool {
+  void *pool;
+  bool multithreading;
+};
+} // namespace
+
+// The MPS ops autorelease temporaries on the thread that runs them. Backward
+// runs MPS nodes on an engine thread, whose pool the caller cannot empty, so
+// the pool's lifetime also turns multithreaded backward off for this thread.
+void *atc_step_pool_push() {
+  auto &state = c10::AutogradState::get_tls_state();
+  auto *p = new StepPool{objc_autoreleasePoolPush(),
+                         state.get_multithreading_enabled()};
+  state.set_multithreading_enabled(false);
+  return p;
+}
+
+void atc_step_pool_pop(void *step_pool) {
+  auto *p = static_cast<StepPool *>(step_pool);
+  c10::AutogradState::get_tls_state().set_multithreading_enabled(
+      p->multithreading);
+  objc_autoreleasePoolPop(p->pool);
+  delete p;
+}
+
+int64_t atc_heap_blocks() {
+  malloc_statistics_t s;
+  malloc_zone_statistics(nullptr, &s);
+  return s.blocks_in_use;
+}
+#else
+void *atc_step_pool_push() { return nullptr; }
+
+void atc_step_pool_pop(void *) {}
+
+int64_t atc_heap_blocks() { return -1; }
+#endif
 
 int atc_cudnn_is_available() {
   PROTECT(return torch::cuda::cudnn_is_available();)

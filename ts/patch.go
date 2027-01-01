@@ -76,11 +76,8 @@ func (ts *Tensor) MustLstm(hxData []*Tensor, paramsData []*Tensor, hasBiases boo
 
 func (ts *Tensor) Gru(hx *Tensor, paramsData []*Tensor, hasBiases bool, numLayers int64, dropout float64, train bool, bidirectional bool, batchFirst bool) (output, h *Tensor, err error) {
 
-	// NOTE: `atg_gru` will create 2 consecutive Ctensors in memory of C land.
-	// The first Ctensor will have address given by `ctensorPtr1` here.
-	// The next pointer can be calculated based on `ctensorPtr1`
-	ctensorPtr1 := (*lib.Ctensor)(unsafe.Pointer(C.malloc(0)))
-	ctensorPtr2 := (*lib.Ctensor)(unsafe.Pointer(uintptr(unsafe.Pointer(ctensorPtr1)) + unsafe.Sizeof(ctensorPtr1)))
+	// NOTE: `atg_gru` writes 2 consecutive Ctensors.
+	ctensors := new([2]lib.Ctensor)
 
 	var cparamsData []lib.Ctensor
 	for _, t := range paramsData {
@@ -104,7 +101,7 @@ func (ts *Tensor) Gru(hx *Tensor, paramsData []*Tensor, hasBiases bool, numLayer
 		cbatchFirst = 1
 	}
 
-	lib.AtgGru(ctensorPtr1, ts.ctensor, hx.ctensor, cparamsData, len(paramsData), chasBiases, numLayers, dropout, ctrain, cbidirectional, cbatchFirst)
+	lib.AtgGru(&ctensors[0], ts.ctensor, hx.ctensor, cparamsData, len(paramsData), chasBiases, numLayers, dropout, ctrain, cbidirectional, cbatchFirst)
 	runtime.KeepAlive(ts)
 	runtime.KeepAlive(hx)
 	runtime.KeepAlive(paramsData)
@@ -113,7 +110,7 @@ func (ts *Tensor) Gru(hx *Tensor, paramsData []*Tensor, hasBiases bool, numLayer
 		return output, h, err
 	}
 
-	return newTensor(*ctensorPtr1), newTensor(*ctensorPtr2), nil
+	return newTensor(ctensors[0]), newTensor(ctensors[1]), nil
 
 }
 
@@ -128,10 +125,8 @@ func (ts *Tensor) MustGru(hx *Tensor, paramsData []*Tensor, hasBiases bool, numL
 
 func (ts *Tensor) TopK(k int64, dim int64, largest bool, sorted bool) (ts1, ts2 *Tensor, err error) {
 
-	// NOTE: `lib.AtgTopk` will return 2 tensors in C memory. First tensor pointer
-	// is given by ctensorPtr1
-	ctensorPtr1 := (*lib.Ctensor)(unsafe.Pointer(C.malloc(0)))
-	ctensorPtr2 := (*lib.Ctensor)(unsafe.Pointer(uintptr(unsafe.Pointer(ctensorPtr1)) + unsafe.Sizeof(ctensorPtr1)))
+	// NOTE: `lib.AtgTopk` writes 2 consecutive Ctensors.
+	ctensors := new([2]lib.Ctensor)
 	var clargest int32 = 0
 	if largest {
 		clargest = 1
@@ -141,14 +136,14 @@ func (ts *Tensor) TopK(k int64, dim int64, largest bool, sorted bool) (ts1, ts2 
 		csorted = 1
 	}
 
-	lib.AtgTopk(ctensorPtr1, ts.ctensor, k, dim, clargest, csorted)
+	lib.AtgTopk(&ctensors[0], ts.ctensor, k, dim, clargest, csorted)
 	runtime.KeepAlive(ts)
 	err = TorchErr()
 	if err != nil {
 		return ts1, ts2, err
 	}
 
-	return newTensor(*ctensorPtr1), newTensor(*ctensorPtr2), nil
+	return newTensor(ctensors[0]), newTensor(ctensors[1]), nil
 }
 
 func (ts *Tensor) MustTopK(k int64, dim int64, largest bool, sorted bool) (ts1, ts2 *Tensor) {
@@ -164,14 +159,13 @@ func (ts *Tensor) MustTopK(k int64, dim int64, largest bool, sorted bool) (ts1, 
 // NOTE. `NLLLoss` is a version of `NllLoss` in tensor-generated
 // with default weight, reduction and ignoreIndex
 func (ts *Tensor) NLLLoss(target *Tensor, del bool) (retVal *Tensor, err error) {
-	ptr := (*lib.Ctensor)(unsafe.Pointer(C.malloc(0)))
+	ptr := new(lib.Ctensor)
 	if del {
 		defer ts.MustDrop()
 	}
 
 	reduction := int64(1) // Mean of loss
 	ignoreIndex := int64(-100)
-	// defer C.free(unsafe.Pointer(ptr))
 
 	lib.AtgNllLoss(ptr, ts.ctensor, target.ctensor, nil, reduction, ignoreIndex)
 	runtime.KeepAlive(ts)
