@@ -159,6 +159,10 @@ int atc_mps_is_available();
 size_t atc_mps_current_allocated_memory();
 void atc_mps_empty_cache();
 void atc_mps_synchronize();
+
+void *atc_step_pool_push();
+void atc_step_pool_pop(void *step_pool);
+int64_t atc_heap_blocks();
 int atc_cudnn_is_available();
 void atc_set_benchmark_cudnn(int b);
 void atc_synchronize(int64_t device_index);

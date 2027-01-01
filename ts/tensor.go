@@ -1535,7 +1535,7 @@ func (ts *Tensor) ConstantPadNdWithVal(pad []int64, value *Scalar, del bool) (re
 	if del {
 		defer ts.MustDrop()
 	}
-	ptr := (*lib.Ctensor)(unsafe.Pointer(C.malloc(0)))
+	ptr := new(lib.Ctensor)
 
 	lib.AtoConstantPadNd(ptr, ts.ctensor, pad, len(pad), value.cscalar)
 	runtime.KeepAlive(ts)
